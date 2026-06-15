@@ -62,3 +62,6 @@ You have two JSON files to import into n8n:
 2. Click **Classify Inbox** on the web dashboard.
 3. The dashboard will trigger n8n, n8n will fetch your emails, ask LM Studio to classify them using Gemma, and send the results back to the dashboard!
 4. Switch to the **Spam Manager** tab to view flagged emails and test the delete functionality.
+
+## Demo
+[Watch the Demo Video](https://drive.google.com/file/d/1PDrPJAgiEZo-s2sI8FLHSuyZeDzJPPOc/view?usp=sharing)
