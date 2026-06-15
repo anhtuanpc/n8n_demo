@@ -1,0 +1,127 @@
+{
+  "name": "Gmail Classifier",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "getAll",
+        "limit": 20,
+        "additionalFields": {
+          "q": "newer_than:1d in:inbox"
+        }
+      },
+      "id": "2",
+      "name": "Get Gmail (Last 24h)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [420, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const msg = item.json;\n  // Gmail v2 node provides parsed fields at top level\n  const subject = msg.subject || msg.headers?.subject || 'No Subject';\n  const from = msg.from?.text || msg.from || msg.headers?.from || 'Unknown Sender';\n  \n  return {\n    json: {\n      messageId: msg.id,\n      threadId: msg.threadId,\n      snippet: msg.snippet || msg.textPlain?.substring(0, 200) || '',\n      subject: subject,\n      from: from\n    }\n  };\n});"
+      },
+      "id": "3",
+      "name": "Extract Email Details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:1234/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"google/gemma-4-12b-qat\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are an intelligent email classifier. Your task is to categorize emails into one of these exact categories:\\n- Recruitment (job offers, interviews, headhunters)\\n- Social (LinkedIn notifications, social media updates, invites)\\n- Normal Business (work-related, standard communications, invoices)\\n- Spam (marketing, newsletters, unwanted emails, actual spam)\\n\\nReturn ONLY a raw JSON object (no markdown formatting, no backticks) with this structure:\\n{\\n  \\\"category\\\": \\\"Spam\\\",\\n  \\\"reason\\\": \\\"A brief 1 sentence reason why\\\"\\n}\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"From: {{$json.from}}\\nSubject: {{$json.subject}}\\nSnippet: {{$json.snippet}}\"\n    }\n  ],\n  \"temperature\": 0.2\n}",
+        "options": {}
+      },
+      "id": "4",
+      "name": "LM Studio Inference",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item, index) => {\n  // Parse AI response from HTTP node\n  let aiResponse = {};\n  try {\n    const text = item.json.choices[0].message.content;\n    // Clean up potential markdown formatting blocks\n    const cleanText = text.replace(/```json/g, '').replace(/```/g, '').trim();\n    aiResponse = JSON.parse(cleanText);\n  } catch (e) {\n    aiResponse = { category: \"Normal Business\", reason: \"Failed to parse AI response: \" + e.message };\n  }\n  \n  // Combine with original extracted data from Node 3\n  const originalData = $(\"Extract Email Details\").all()[index].json;\n  \n  return {\n    json: {\n      ...originalData,\n      category: aiResponse.category,\n      reason: aiResponse.reason\n    }\n  };\n});"
+      },
+      "id": "5",
+      "name": "Format Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1080, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Gmail (Last 24h)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Gmail (Last 24h)": {
+      "main": [
+        [
+          {
+            "node": "Extract Email Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Email Details": {
+      "main": [
+        [
+          {
+            "node": "LM Studio Inference",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LM Studio Inference": {
+      "main": [
+        [
+          {
+            "node": "Format Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
